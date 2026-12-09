@@ -8,6 +8,7 @@ import (
 type Memory struct {
 	MemTotal	float64 `json:"MemTotal"`
 	MemFree		float64 `json:"MemFree"`
+	MemAvailible float64 `json: "MemAvailible"`
 	SwapTotal	float64 `json:"SwapTotal"`
 	SwapFree	float64 `json:"SwapFree"`
 }
@@ -43,9 +44,12 @@ func MemoryRead(typeMemory string) (Memory, error) {
 		}
 	}
 
+	MemAvailible := ((MemTotal - MemFree) / MemTotal) * 100
+
 	results := Memory{
 		MemTotal: vars[0],
 		MemFree: vars[1],
+		MemAvailible: MemAvailible,
 		SwapTotal: vars[2],
 		SwapFree: vars[3],
 	}

@@ -46,7 +46,7 @@ func main() {
 	for {
 		select {
 		case <-ticker.C:
-			
+
 			//Uptime
 			uptime, err := core.Uptime()
 			if err != nil {
@@ -58,10 +58,14 @@ func main() {
 			//RamMemory
 
 			memory, err := core.MemoryRead("GB")
+			var memoryAlert bool;
 			if err != nil { fmt.Printf("Failed to read: %v\n", err)
 			}else { 
-				fmt.Printf("RAM: %.2f / %.2f GB | Swap: %.2f / %.2f GB\n", 
-				memory.MemFree, memory.MemTotal, memory.SwapFree, memory.SwapTotal) 
+				memoryMin := 100 - (cfg.Umbrals.RAMMax)
+				if memory.MemAvailible < memoryMin{ memoryAlert = true }else{ memoryAlert = false }
+				
+				fmt.Printf("RAM: %.2f / %.2f GB | Swap: %.2f / %.2f GB | MemAvalible: %.2f%% (Alert %v)\n", 
+				memory.MemFree, memory.MemTotal, memory.SwapFree, memory.SwapTotal, memory.MemAvailible, memoryAlert)
 			}
 
 		case sig := <-sigChan:

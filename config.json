@@ -4,7 +4,7 @@
 	"service_rute": "/etc/systemd/system/vmonitor-go.service",
 	"umbrals": {
 		"cpu_max": 85.0,
-		"ram_max": 80.0,
+		"ram_max": 20.0,
 		"disk_max": 90.0
 	}
 }
