@@ -1,0 +1,4 @@
+vmonitor-go
+monitor-agent
+*.exe
+*.test
