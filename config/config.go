@@ -1,0 +1,35 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+type Umbrals struct {
+	CPUMax float64 `json:"cpu_max"`
+	RAMMax float64 `json:"ram_max"`
+	DiskMax float64 `json:"disk_max"`
+}
+
+type Config struct {
+	IntervalS int `json:"interval_s"`
+	BinRute string `json:"bin_rute"`
+	ServiceRute string `json:"service_rute"`
+	Umbrals Umbrals `json:"umbrals"`
+}
+
+func Charge(rute string) (Config, error) {
+	var cfg Config
+
+	data, err := os.ReadFile(rute)
+	if err != nil {
+		return cfg, fmt.Errorf("Can't read %s: %w", rute, err)
+	}
+
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return cfg, fmt.Errorf("invalid JSON on %s: %w", rute, err)
+	}
+
+	return cfg, nil
+}

@@ -1,0 +1,10 @@
+{
+	"interval_s":5,
+	"bin_rute": "/usr/local/bin/vmonitor-go",
+	"service_rute": "/etc/systemd/system/vmonitor-go.service",
+	"umbrals": {
+		"cpu_max": 85.0,
+		"ram_max": 80.0,
+		"disk_max": 90.0
+	}
+}
