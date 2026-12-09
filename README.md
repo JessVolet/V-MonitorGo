@@ -9,15 +9,15 @@
 ## Feats
 - [x] Uptime
 - [x] Ram
-- [] Sysifo
-- [] Disk
-- [] Cpu
-- [] Networking
-- [] Containers
-- [] I/O Networking
+- [ ] Sysifo
+- [ ] Disk
+- [ ] Cpu
+- [ ] Networking
+- [ ] Containers
+- [ ] I/O Networking
 
 ## Final
-- [] Struct master
-- [] go-runtimes
-- [] Alerts
-- [] Http Server
+- [ ] Struct master
+- [ ] go-runtimes
+- [ ] Alerts
+- [ ] Http Server
