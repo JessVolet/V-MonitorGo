@@ -46,7 +46,6 @@ func main() {
 	for {
 		select {
 		case <-ticker.C:
-			fmt.Println("Recolectando datos de CPU y MEMORIA")
 			
 			//Uptime
 			uptime, err := core.Uptime()
@@ -56,8 +55,17 @@ func main() {
 				fmt.Printf("Hours: %d | Minuts: %d\n", uptime[0], uptime[1])
 			}
 
+			//RamMemory
+
+			memory, err := core.MemoryRead("GB")
+			if err != nil { fmt.Printf("Failed to read: %v\n", err)
+			}else { 
+				fmt.Printf("RAM: %.2f / %.2f GB | Swap: %.2f / %.2f GB\n", 
+				memory.MemFree, memory.MemTotal, memory.SwapFree, memory.SwapTotal) 
+			}
+
 		case sig := <-sigChan:
-			fmt.Printf("Señal recibida (%v). Cerrando agente... \n", sig)
+			fmt.Printf("Stopping the agent... \n", sig)
 			return
 		}
 	}
