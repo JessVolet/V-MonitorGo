@@ -2,7 +2,9 @@ package collector
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -65,13 +67,25 @@ func parseSizeToBytes(s string) uint64 {
 	return 0
 }
 
-func readContainerStats(bin string) map[string]containerStats {
+func cleanContainerStatus(status string) string {
+	status = strings.ReplaceAll(status, " 292 years ago", "")
+	return strings.TrimSpace(status)
+}
+
+func containerCmd(ctx context.Context, bin string, socketURL string, args ...string) *exec.Cmd {
+	if socketURL != "" {
+		args = append([]string{"--url", socketURL}, args...)
+	}
+	return exec.CommandContext(ctx, bin, args...)
+}
+
+func readContainerStats(bin string, socketURL string) map[string]containerStats {
 	statsMap := make(map[string]containerStats)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, bin, "stats", "--no-stream", "--format", "{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}").Output()
+	out, err := containerCmd(ctx, bin, socketURL, "stats", "--no-stream", "--format", "{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}").Output()
 	if err != nil {
 		return statsMap
 	}
@@ -101,11 +115,11 @@ func readContainerStats(bin string) map[string]containerStats {
 	return statsMap
 }
 
-func readExitedAt(bin, id string) *time.Time {
+func readExitedAt(bin string, socketURL string, id string) *time.Time {
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, bin, "inspect", "--format", "{{.State.FinishedAt}}", id).Output()
+	out, err := containerCmd(ctx, bin, socketURL, "inspect", "--format", "{{.State.FinishedAt}}", id).Output()
 	if err != nil {
 		return nil
 	}
@@ -122,34 +136,17 @@ func readExitedAt(bin, id string) *time.Time {
 	return &t
 }
 
-func ReadContainers() ContainersInfo {
-	info := ContainersInfo{
-		Containers: make([]ContainerInfo, 0),
-	}
-
-	runtimeBin := ""
-	for _, bin := range []string{"docker", "podman"} {
-		if _, err := exec.LookPath(bin); err == nil {
-			runtimeBin = bin
-			break
-		}
-	}
-	if runtimeBin == "" {
-		return info
-	}
-
-	info.Runtime = runtimeBin
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+func collectFromRuntime(bin string, socketURL string) []ContainerInfo {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, runtimeBin, "ps", "-a", "--format", "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}").Output()
+	out, err := containerCmd(ctx, bin, socketURL, "ps", "-a", "--format", "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}").Output()
 	if err != nil {
-		return info
+		return nil
 	}
 
-	statsMap := readContainerStats(runtimeBin)
-	running := 0
+	statsMap := readContainerStats(bin, socketURL)
+	result := make([]ContainerInfo, 0)
 
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
@@ -165,7 +162,7 @@ func ReadContainers() ContainersInfo {
 			Name:   parts[1],
 			Image:  parts[2],
 			State:  strings.ToLower(parts[3]),
-			Status: parts[4],
+			Status: cleanContainerStatus(parts[4]),
 		}
 
 		if st, ok := statsMap[c.ID]; ok {
@@ -174,15 +171,71 @@ func ReadContainers() ContainersInfo {
 			c.MemLimitBytes = st.memLimitBytes
 		}
 
-		if c.State == "running" {
-			running++
-		} else {
-			c.ExitedAt = readExitedAt(runtimeBin, c.ID)
+		if c.State != "running" {
+			c.ExitedAt = readExitedAt(bin, socketURL, c.ID)
 		}
 
-		info.Containers = append(info.Containers, c)
+		result = append(result, c)
 	}
 
+	return result
+}
+
+func ReadContainers() ContainersInfo {
+	info := ContainersInfo{
+		Containers: make([]ContainerInfo, 0),
+	}
+
+	hasDocker := false
+	if _, err := exec.LookPath("docker"); err == nil {
+		hasDocker = true
+	}
+	hasPodman := false
+	if _, err := exec.LookPath("podman"); err == nil {
+		hasPodman = true
+	}
+	if !hasDocker && !hasPodman {
+		return info
+	}
+
+	seen := make(map[string]bool)
+	appendUnique := func(list []ContainerInfo) {
+		for _, c := range list {
+			if seen[c.ID] {
+				continue
+			}
+			seen[c.ID] = true
+			info.Containers = append(info.Containers, c)
+		}
+	}
+
+	if hasDocker {
+		info.Runtime = "docker"
+		appendUnique(collectFromRuntime("docker", ""))
+	} else if hasPodman {
+		info.Runtime = "podman"
+		appendUnique(collectFromRuntime("podman", ""))
+	}
+
+	// When running as root, also check active rootless Podman user sockets
+	if os.Geteuid() == 0 && hasPodman {
+		if sockets, err := filepath.Glob("/run/user/*/podman/podman.sock"); err == nil {
+			for _, sock := range sockets {
+				list := collectFromRuntime("podman", "unix://"+sock)
+				if len(list) > 0 && info.Runtime == "" {
+					info.Runtime = "podman"
+				}
+				appendUnique(list)
+			}
+		}
+	}
+
+	running := 0
+	for _, c := range info.Containers {
+		if c.State == "running" {
+			running++
+		}
+	}
 	info.Running = running
 	info.Total = len(info.Containers)
 	return info
