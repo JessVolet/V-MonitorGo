@@ -12,8 +12,11 @@ type Alerts struct {
 func EvaluateAlerts(cfg config.Umbrals, cpu CPU, mem Memory, disks []Disk) Alerts {
 	cpuAlert := cpu.UsagePercent >= cfg.CPUMax
 
-	memoryMin := 100 - cfg.RAMMax
-	ramAlert := mem.MemAvailible < memoryMin
+	ramAlert := false
+	if mem.MemTotal > 0 {
+		availablePercent := (mem.MemAvailable / mem.MemTotal) * 100
+		ramAlert = availablePercent < cfg.RAMMax
+	}
 
 	diskAlert := false
 	for _, d := range disks {

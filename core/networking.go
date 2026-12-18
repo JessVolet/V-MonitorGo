@@ -61,6 +61,15 @@ func readNetDev() (map[string]netIO, error) {
 	return stats, nil
 }
 
+func isVirtualInterface(name string) bool {
+	for _, prefix := range []string{"veth", "br-", "docker"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func NetworkingRead() ([]NetworkInterface, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -74,7 +83,7 @@ func NetworkingRead() ([]NetworkInterface, error) {
 
 	result := make([]NetworkInterface, 0, len(ifaces))
 	for _, iface := range ifaces {
-		if iface.Flags&net.FlagLoopback != 0 {
+		if iface.Flags&net.FlagLoopback != 0 || isVirtualInterface(iface.Name) {
 			continue
 		}
 
