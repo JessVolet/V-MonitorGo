@@ -76,29 +76,66 @@ func readLoadAvg() (float64, float64, float64, error) {
 	return Round2(l1), Round2(l5), Round2(l15), nil
 }
 
+func readMilliCelsius(path string) (float64, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
+	if err != nil || v <= 0 {
+		return 0, false
+	}
+	return Round2(v / 1000.0), true
+}
+
 func readCPUTemp() *float64 {
-	patterns := []string{
-		"/sys/class/thermal/thermal_zone*/temp",
-		"/sys/class/hwmon/hwmon*/temp*_input",
+	// 1. Prioridad: hwmon "coretemp" (Package id 0)
+	if hwmonDirs, err := filepath.Glob("/sys/class/hwmon/hwmon*"); err == nil {
+		for _, dir := range hwmonDirs {
+			nameBytes, err := os.ReadFile(filepath.Join(dir, "name"))
+			if err != nil || strings.TrimSpace(string(nameBytes)) != "coretemp" {
+				continue
+			}
+
+			labels, _ := filepath.Glob(filepath.Join(dir, "temp*_label"))
+			for _, labelPath := range labels {
+				labelBytes, err := os.ReadFile(labelPath)
+				if err != nil {
+					continue
+				}
+				if strings.HasPrefix(strings.TrimSpace(string(labelBytes)), "Package id") {
+					inputPath := strings.Replace(labelPath, "_label", "_input", 1)
+					if temp, ok := readMilliCelsius(inputPath); ok {
+						return &temp
+					}
+				}
+			}
+
+			// Fallback dentro de coretemp: temp1_input
+			if temp, ok := readMilliCelsius(filepath.Join(dir, "temp1_input")); ok {
+				return &temp
+			}
+		}
 	}
 
-	for _, pattern := range patterns {
-		matches, err := filepath.Glob(pattern)
-		if err != nil {
-			continue
-		}
-		for _, path := range matches {
-			data, err := os.ReadFile(path)
+	// 2. Fallback: thermal_zone con type == "x86_pkg_temp"
+	if zones, err := filepath.Glob("/sys/class/thermal/thermal_zone*"); err == nil {
+		for _, zone := range zones {
+			typeBytes, err := os.ReadFile(filepath.Join(zone, "type"))
 			if err != nil {
 				continue
 			}
-			milli, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
-			if err != nil || milli <= 0 {
-				continue
+			if strings.TrimSpace(string(typeBytes)) == "x86_pkg_temp" {
+				if temp, ok := readMilliCelsius(filepath.Join(zone, "temp")); ok {
+					return &temp
+				}
 			}
-			temp := Round2(milli / 1000.0)
-			return &temp
 		}
+	}
+
+	// 3. Último recurso: thermal_zone0
+	if temp, ok := readMilliCelsius("/sys/class/thermal/thermal_zone0/temp"); ok {
+		return &temp
 	}
 
 	return nil
