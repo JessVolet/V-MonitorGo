@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 	"v-monitor/config"
@@ -81,6 +82,7 @@ func NewCache(cfg config.Config) *Cache {
 func (c *Cache) CollectStatic() {
 	info, err := ReadStatic()
 	if err != nil {
+		log.Printf("[ERROR] static collector: %v", err)
 		return
 	}
 	c.mu.Lock()
@@ -91,6 +93,7 @@ func (c *Cache) CollectStatic() {
 func (c *Cache) CollectStorage() {
 	disks, err := ReadStorage()
 	if err != nil {
+		log.Printf("[ERROR] storage collector: %v", err)
 		return
 	}
 
@@ -125,30 +128,42 @@ func (c *Cache) CollectFast() {
 
 	go func() {
 		defer wg.Done()
-		if v, err := ReadUptime(); err == nil {
-			uptime = v
+		v, err := ReadUptime()
+		if err != nil {
+			log.Printf("[ERROR] uptime collector: %v", err)
+			return
 		}
+		uptime = v
 	}()
 
 	go func() {
 		defer wg.Done()
-		if v, err := ReadCPU(); err == nil {
-			cpu = v
+		v, err := ReadCPU()
+		if err != nil {
+			log.Printf("[ERROR] cpu collector: %v", err)
+			return
 		}
+		cpu = v
 	}()
 
 	go func() {
 		defer wg.Done()
-		if v, err := ReadMemory(); err == nil {
-			mem = v
+		v, err := ReadMemory()
+		if err != nil {
+			log.Printf("[ERROR] memory collector: %v", err)
+			return
 		}
+		mem = v
 	}()
 
 	go func() {
 		defer wg.Done()
-		if v, err := c.netCol.Read(); err == nil {
-			network = v
+		v, err := c.netCol.Read()
+		if err != nil {
+			log.Printf("[ERROR] network collector: %v", err)
+			return
 		}
+		network = v
 	}()
 
 	wg.Wait()

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,15 +20,13 @@ func main() {
 	if err != nil {
 		cfg, err = config.Charge("config.json")
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error on charge the configuration\n")
-			os.Exit(1)
+			log.Fatalf("[ERROR] failed to load configuration: %v", err)
 		}
 	}
 
 	if len(os.Args) > 1 && os.Args[1] == "install" {
 		if err := installer.Install(cfg); err != nil {
-			fmt.Fprintf(os.Stderr, "Install error: %v\n", err)
-			os.Exit(1)
+			log.Fatalf("[ERROR] install failed: %v", err)
 		}
 		return
 	}
@@ -42,20 +40,22 @@ func main() {
 	srv := api.NewServer(cfg.HTTPPort, cache)
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			fmt.Fprintf(os.Stderr, "HTTP server error: %v\n", err)
+			log.Fatalf("[ERROR] HTTP server failed: %v", err)
 		}
 	}()
 
-	fmt.Printf("Agent start | HTTP listening on %s\n", cfg.HTTPPort)
+	log.Printf("[START] Agent running | HTTP listening on %s", cfg.HTTPPort)
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
 	sig := <-sigChan
-	fmt.Printf("Stopping the agent (%v)...\n", sig)
+	log.Printf("[STOP] Stopping agent (%v)...", sig)
 	cancel()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer shutdownCancel()
-	_ = srv.Shutdown(shutdownCtx)
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("[ERROR] HTTP shutdown error: %v", err)
+	}
 }
