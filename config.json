@@ -1,5 +1,7 @@
 {
 	"interval_s": 5,
+	"containers_interval_s": 5,
+	"storage_interval_s": 30,
 	"static_interval_s": 7200,
 	"http_port": ":8080",
 	"bin_rute": "/usr/local/bin/vmonitor-go",

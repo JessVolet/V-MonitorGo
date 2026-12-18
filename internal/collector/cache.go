@@ -192,8 +192,8 @@ func (c *Cache) Start(ctx context.Context) {
 	initWg.Wait()
 
 	fastTicker := time.NewTicker(time.Duration(c.cfg.IntervalS) * time.Second)
-	containersTicker := time.NewTicker(5 * time.Second)
-	storageTicker := time.NewTicker(30 * time.Second)
+	containersTicker := time.NewTicker(time.Duration(c.cfg.ContainersIntervalS) * time.Second)
+	storageTicker := time.NewTicker(time.Duration(c.cfg.StorageIntervalS) * time.Second)
 	staticTicker := time.NewTicker(time.Duration(c.cfg.StaticIntervalS) * time.Second)
 
 	go func() {

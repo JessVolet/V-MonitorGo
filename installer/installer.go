@@ -6,75 +6,193 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"v-monitor/config"
 )
 
 //go:embed vmonitor-go.service
 var ServiceTemplate []byte
 
+type InitSystem string
 
-func Install(cfg config.Config) error {
-	if os.Geteuid() != 0 {
-		return fmt.Errorf("You need sudo for this")
+const (
+	InitSystemd InitSystem = "systemd"
+	InitOpenRC  InitSystem = "openrc"
+	InitRunit   InitSystem = "runit"
+	InitNone    InitSystem = "none"
+)
+
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func detectInitWith(lookPath func(string) (string, error), existsDir func(string) bool) InitSystem {
+	if _, err := lookPath("systemctl"); err == nil && existsDir("/run/systemd/system") {
+		return InitSystemd
 	}
-
-	ActualRute, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("Can't locate the actual bin: %w", err)
-	}
-
-	if err := Copy(ActualRute, cfg.BinRute); err != nil {
-		return fmt.Errorf("Failed to copy the bin: %w", err)
-	}
-	fmt.Println("Bin copied to", cfg.BinRute)
-
-
-	if err := os.MkdirAll("/etc/vmonitor-go", 0755); err != nil{
-		return fmt.Errorf("Failed to create config directory")
-	}
-	fmt.Println("Config directory created successfuly")
-
-	if err := Copy("config.json", "/etc/vmonitor-go/config.json"); err != nil {
-		return fmt.Errorf("Failed to copy config.json on '/etc/vmonitor-go/")
-	}
-
-	// Crear el archivo .service y uso ServiceTemplate
-	if err := os.WriteFile(cfg.ServiceRute, ServiceTemplate, 0644); err != nil {
-		return fmt.Errorf("Failed to write %s on: %w", cfg.ServiceRute, err)
-	}
-	fmt.Println("Successful service created on: ", cfg.ServiceRute)
-
-	comandos := [][]string {
-		{"systemctl", "daemon-reload"},
-		{"systemctl", "enable", "--now", "vmonitor-go.service"},
-	}
-
-	for _, cmdArgs := range comandos {
-		cmd := exec.Command(cmdArgs[0], cmdArgs[1:]...)
-		if salida, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("error exec %v: %v (%s)", cmdArgs, err, string(salida))
+	if _, err := lookPath("rc-service"); err == nil {
+		if _, err := lookPath("rc-update"); err == nil {
+			return InitOpenRC
 		}
 	}
+	if _, err := lookPath("sv"); err == nil && existsDir("/etc/sv") {
+		return InitRunit
+	}
+	return InitNone
+}
 
-	fmt.Println("Service started and enabled")
+func DetectInit() InitSystem {
+	return detectInitWith(exec.LookPath, dirExists)
+}
+
+func findConfigSource(exePath string) (string, bool) {
+	candidates := []string{
+		"config.json",
+		filepath.Join(filepath.Dir(exePath), "config.json"),
+	}
+	for _, candidate := range candidates {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+func runCommands(commands [][]string) error {
+	for _, cmdArgs := range commands {
+		cmd := exec.Command(cmdArgs[0], cmdArgs[1:]...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("error exec %v: %v (%s)", cmdArgs, err, string(out))
+		}
+	}
 	return nil
 }
 
+func installSystemd(cfg config.Config) error {
+	servicePath := cfg.ServiceRute
+	if servicePath == "" {
+		servicePath = "/etc/systemd/system/vmonitor-go.service"
+	}
 
-func Copy(origen, destino string) error {
-	in, err := os.Open(origen)
+	if err := os.WriteFile(servicePath, renderSystemdService(cfg.BinRute), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", servicePath, err)
+	}
+	fmt.Println("systemd service created at", servicePath)
+
+	commands := [][]string{
+		{"systemctl", "daemon-reload"},
+		{"systemctl", "enable", "--now", "vmonitor-go.service"},
+	}
+	if err := runCommands(commands); err != nil {
+		return err
+	}
+	fmt.Println("systemd service enabled and started")
+	return nil
+}
+
+func installOpenRC(cfg config.Config) error {
+	servicePath := "/etc/init.d/vmonitor-go"
+	if err := os.WriteFile(servicePath, renderOpenRCScript(cfg.BinRute), 0755); err != nil {
+		return fmt.Errorf("failed to write %s: %w", servicePath, err)
+	}
+	fmt.Println("OpenRC service created at", servicePath)
+
+	commands := [][]string{
+		{"rc-update", "add", "vmonitor-go", "default"},
+		{"rc-service", "vmonitor-go", "start"},
+	}
+	if err := runCommands(commands); err != nil {
+		return err
+	}
+	fmt.Println("OpenRC service enabled and started")
+	return nil
+}
+
+func installRunit(cfg config.Config) error {
+	serviceDir := "/etc/sv/vmonitor-go"
+	if err := os.MkdirAll(serviceDir, 0755); err != nil {
+		return fmt.Errorf("failed to create %s: %w", serviceDir, err)
+	}
+
+	runPath := filepath.Join(serviceDir, "run")
+	if err := os.WriteFile(runPath, renderRunitScript(cfg.BinRute), 0755); err != nil {
+		return fmt.Errorf("failed to write %s: %w", runPath, err)
+	}
+
+	linkPath := "/var/service/vmonitor-go"
+	if _, err := os.Lstat(linkPath); os.IsNotExist(err) {
+		if err := os.Symlink(serviceDir, linkPath); err != nil {
+			return fmt.Errorf("failed to symlink %s -> %s: %w", linkPath, serviceDir, err)
+		}
+	}
+	fmt.Println("runit service enabled at", linkPath)
+	return nil
+}
+
+func Install(cfg config.Config) error {
+	if os.Geteuid() != 0 {
+		return fmt.Errorf("you need sudo for this")
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("can't locate current binary: %w", err)
+	}
+
+	if err := Copy(exePath, cfg.BinRute, 0755); err != nil {
+		return fmt.Errorf("failed to copy binary: %w", err)
+	}
+	fmt.Println("Binary copied to", cfg.BinRute)
+
+	configDir := "/etc/vmonitor-go"
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		return fmt.Errorf("failed to create config directory: %w", err)
+	}
+
+	configDest := filepath.Join(configDir, "config.json")
+	if src, ok := findConfigSource(exePath); ok {
+		if err := Copy(src, configDest, 0644); err != nil {
+			return fmt.Errorf("failed to copy %s to %s: %w", src, configDest, err)
+		}
+		fmt.Println("Config copied to", configDest)
+	} else if _, err := os.Stat(configDest); err != nil {
+		return fmt.Errorf("config.json not found near current directory or executable, and %s does not exist", configDest)
+	} else {
+		fmt.Println("Keeping existing config at", configDest)
+	}
+
+	initSys := DetectInit()
+	fmt.Println("Detected init system:", initSys)
+
+	switch initSys {
+	case InitSystemd:
+		return installSystemd(cfg)
+	case InitOpenRC:
+		return installOpenRC(cfg)
+	case InitRunit:
+		return installRunit(cfg)
+	default:
+		fmt.Printf("No supported init system detected (systemd, openrc, runit).\nBinary and config are installed. Run manually with:\n  %s\n", cfg.BinRute)
+		return nil
+	}
+}
+
+func Copy(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
 
-	// 0755 otorga permisos de ejecucion
-	out, err := os.OpenFile(destino, os.O_CREATE|os.O_WRONLY|os.O_TRUNC,0755)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
 
-	_, err = io.Copy(out, in)
-	return err
+	if _, err := io.Copy(out, in); err != nil {
+		return err
+	}
+	return out.Chmod(mode)
 }
