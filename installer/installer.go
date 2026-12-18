@@ -84,6 +84,7 @@ func installSystemd(cfg config.Config) error {
 	commands := [][]string{
 		{"systemctl", "daemon-reload"},
 		{"systemctl", "enable", "--now", "vmonitor-go.service"},
+		{"systemctl", "restart", "vmonitor-go.service"},
 	}
 	if err := runCommands(commands); err != nil {
 		return err
@@ -101,7 +102,7 @@ func installOpenRC(cfg config.Config) error {
 
 	commands := [][]string{
 		{"rc-update", "add", "vmonitor-go", "default"},
-		{"rc-service", "vmonitor-go", "start"},
+		{"rc-service", "vmonitor-go", "restart"},
 	}
 	if err := runCommands(commands); err != nil {
 		return err
@@ -311,14 +312,32 @@ func Copy(src, dst string, mode os.FileMode) error {
 	}
 	defer in.Close()
 
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	// Write to a temporary file in the same directory and rename atomically
+	// to avoid "text file busy" when replacing a running binary.
+	tmpFile, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".tmp-*")
 	if err != nil {
 		return err
 	}
-	defer out.Close()
+	tmpPath := tmpFile.Name()
 
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := io.Copy(tmpFile, in); err != nil {
+		tmpFile.Close()
+		_ = os.Remove(tmpPath)
 		return err
 	}
-	return out.Chmod(mode)
+	if err := tmpFile.Chmod(mode); err != nil {
+		tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
