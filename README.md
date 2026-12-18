@@ -5,7 +5,11 @@ Agente ligero de monitoreo para Linux escrito en Go (sin dependencias externas) 
 ## Instalación rápida
 
 ```bash
+# Puerto por defecto (:61208)
 curl -fsSL https://raw.githubusercontent.com/JessVolet/V-MonitorGo/main/install.sh | sudo bash
+
+# Puerto personalizado
+curl -fsSL https://raw.githubusercontent.com/JessVolet/V-MonitorGo/main/install.sh | sudo bash -s -- --port 9090
 ```
 
 El instalador:
@@ -58,7 +62,7 @@ Se carga desde `/etc/vmonitor-go/config.json` (o `./config.json` si se ejecuta l
 	"containers_interval_s": 5,
 	"storage_interval_s": 30,
 	"static_interval_s": 7200,
-	"http_port": ":8080",
+	"http_port": ":61208",
 	"bin_rute": "/usr/local/bin/vmonitor-go",
 	"service_rute": "/etc/systemd/system/vmonitor-go.service",
 	"umbrals": {

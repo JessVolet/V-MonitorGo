@@ -48,7 +48,7 @@ func Charge(rute string) (Config, error) {
 		cfg.StaticIntervalS = 7200
 	}
 	if cfg.HTTPPort == "" {
-		cfg.HTTPPort = ":8080"
+		cfg.HTTPPort = ":61208"
 	}
 
 	return cfg, nil

@@ -2,6 +2,7 @@ package installer
 
 import (
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -273,6 +274,11 @@ func Install(cfg config.Config) error {
 		fmt.Println("Keeping existing config at", configDest)
 	}
 
+	if err := SaveConfig(configDest, cfg); err != nil {
+		return fmt.Errorf("failed to save config to %s: %w", configDest, err)
+	}
+	fmt.Println("Configured HTTP port:", cfg.HTTPPort)
+
 	initSys := DetectInit()
 	fmt.Println("Detected init system:", initSys)
 
@@ -287,6 +293,15 @@ func Install(cfg config.Config) error {
 		fmt.Printf("No supported init system detected (systemd, openrc, runit).\nBinary and config are installed. Run manually with:\n  %s\n", cfg.BinRute)
 		return nil
 	}
+}
+
+func SaveConfig(dst string, cfg config.Config) error {
+	data, err := json.MarshalIndent(cfg, "", "\t")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return os.WriteFile(dst, data, 0644)
 }
 
 func Copy(src, dst string, mode os.FileMode) error {

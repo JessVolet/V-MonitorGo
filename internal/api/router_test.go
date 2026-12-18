@@ -13,7 +13,7 @@ func TestAPIRoutes(t *testing.T) {
 	cfg := config.Config{
 		IntervalS:       5,
 		StaticIntervalS: 7200,
-		HTTPPort:        ":8080",
+		HTTPPort:        ":61208",
 		Umbrals: config.Umbrals{
 			CPUMax:  85.0,
 			RAMMax:  20.0,

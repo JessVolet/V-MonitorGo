@@ -3,7 +3,7 @@
 	"containers_interval_s": 5,
 	"storage_interval_s": 30,
 	"static_interval_s": 7200,
-	"http_port": ":8080",
+	"http_port": ":61208",
 	"bin_rute": "/usr/local/bin/vmonitor-go",
 	"service_rute": "/etc/systemd/system/vmonitor-go.service",
 	"umbrals": {

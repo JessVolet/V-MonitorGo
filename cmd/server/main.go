@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,6 +16,17 @@ import (
 	"v-monitor/internal/api"
 	"v-monitor/internal/collector"
 )
+
+func normalizePort(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if !strings.HasPrefix(p, ":") {
+		return ":" + p
+	}
+	return p
+}
 
 func main() {
 	cfg, err := config.Charge("/etc/vmonitor-go/config.json")
@@ -27,6 +40,12 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "install":
+			installFlags := flag.NewFlagSet("install", flag.ExitOnError)
+			port := installFlags.String("port", "", "HTTP port to listen on (default: 61208)")
+			_ = installFlags.Parse(os.Args[2:])
+			if normalized := normalizePort(*port); normalized != "" {
+				cfg.HTTPPort = normalized
+			}
 			if err := installer.Install(cfg); err != nil {
 				log.Fatalf("[ERROR] install failed: %v", err)
 			}

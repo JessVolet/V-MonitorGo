@@ -26,9 +26,9 @@ go build -o vmonitor-go ./cmd/server
 
 echo "Installing vmonitor-go..."
 if [ "$(id -u)" -eq 0 ]; then
-  ./vmonitor-go install
+  ./vmonitor-go install "$@"
 else
-  sudo ./vmonitor-go install
+  sudo ./vmonitor-go install "$@"
 fi
 
 echo "Done! V-MonitorGo is installed."
