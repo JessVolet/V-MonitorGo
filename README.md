@@ -49,6 +49,7 @@ go test -v ./...
 | `GET /api/storage` | Discos, puntos de montaje y subvolúmenes Btrfs |
 | `GET /api/network` | Interfaces físicas con `rx_bps`/`tx_bps`, `gateway` e IPs (`?all=true` incluye virtuales) |
 | `GET /api/containers` | Contenedores Docker/Podman con CPU, memoria y `exited_at` |
+| `GET /api/containers/{id}` | Un solo contenedor por ID o nombre (`?size=true` agrega `disk_rw_bytes` y `disk_virtual_bytes`) |
 | `GET /api/alerts` | Alertas activas con severidad, mensaje, valor y umbral |
 | `GET /api/all` | Snapshot completo |
 

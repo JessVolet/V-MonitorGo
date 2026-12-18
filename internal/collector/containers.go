@@ -11,15 +11,19 @@ import (
 )
 
 type ContainerInfo struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	Image         string     `json:"image"`
-	State         string     `json:"state"`
-	Status        string     `json:"status"`
-	CPUPercent    float64    `json:"cpu_percent"`
-	MemUsedBytes  uint64     `json:"mem_used_bytes"`
-	MemLimitBytes uint64     `json:"mem_limit_bytes"`
-	ExitedAt      *time.Time `json:"exited_at"`
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	Image            string     `json:"image"`
+	State            string     `json:"state"`
+	Status           string     `json:"status"`
+	CPUPercent       float64    `json:"cpu_percent"`
+	MemUsedBytes     uint64     `json:"mem_used_bytes"`
+	MemLimitBytes    uint64     `json:"mem_limit_bytes"`
+	DiskRWBytes      *uint64    `json:"disk_rw_bytes,omitempty"`
+	DiskVirtualBytes *uint64    `json:"disk_virtual_bytes,omitempty"`
+	ExitedAt         *time.Time `json:"exited_at"`
+	runtimeBin       string
+	socketURL        string
 }
 
 type ContainersInfo struct {
@@ -65,6 +69,42 @@ func parseSizeToBytes(s string) uint64 {
 		}
 	}
 	return 0
+}
+
+func parseSizeOutput(raw string) (rw uint64, virtual uint64) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, 0
+	}
+
+	if idx := strings.Index(raw, "(virtual "); idx != -1 {
+		rwPart := strings.TrimSpace(raw[:idx])
+		virtPart := strings.TrimSpace(strings.TrimSuffix(raw[idx+len("(virtual "):], ")"))
+		return parseSizeToBytes(rwPart), parseSizeToBytes(virtPart)
+	}
+	return parseSizeToBytes(raw), 0
+}
+
+func ReadContainerSize(bin string, socketURL string, id string) (rw uint64, virtual uint64, ok bool) {
+	if bin == "" || id == "" {
+		return 0, 0, false
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	out, err := containerCmd(ctx, bin, socketURL, "ps", "-a", "--size", "--filter", "id="+id, "--format", "{{.Size}}").Output()
+	if err != nil {
+		return 0, 0, false
+	}
+
+	line := strings.TrimSpace(strings.Split(strings.TrimSpace(string(out)), "\n")[0])
+	if line == "" {
+		return 0, 0, false
+	}
+
+	rw, virtual = parseSizeOutput(line)
+	return rw, virtual, true
 }
 
 func cleanContainerStatus(status string) string {
@@ -158,11 +198,13 @@ func collectFromRuntime(bin string, socketURL string) []ContainerInfo {
 		}
 
 		c := ContainerInfo{
-			ID:     parts[0],
-			Name:   parts[1],
-			Image:  parts[2],
-			State:  strings.ToLower(parts[3]),
-			Status: cleanContainerStatus(parts[4]),
+			ID:         parts[0],
+			Name:       parts[1],
+			Image:      parts[2],
+			State:      strings.ToLower(parts[3]),
+			Status:     cleanContainerStatus(parts[4]),
+			runtimeBin: bin,
+			socketURL:  socketURL,
 		}
 
 		if st, ok := statsMap[c.ID]; ok {

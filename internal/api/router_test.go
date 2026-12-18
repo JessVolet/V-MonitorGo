@@ -61,4 +61,11 @@ func TestAPIRoutes(t *testing.T) {
 			t.Fatalf("%s returned invalid JSON: %v", path, err)
 		}
 	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/containers/does-not-exist", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing container, got %d", rec.Code)
+	}
 }

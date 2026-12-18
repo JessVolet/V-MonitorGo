@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"log"
+	"strings"
 	"sync"
 	"time"
 	"v-monitor/config"
@@ -260,6 +261,33 @@ func (c *Cache) Containers() ContainersData {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.containers
+}
+
+func (c *Cache) Container(idOrName string, includeSize bool) (ContainerInfo, bool) {
+	c.mu.RLock()
+	var found ContainerInfo
+	ok := false
+	for _, item := range c.containers.Containers {
+		if item.ID == idOrName || item.Name == idOrName || (len(idOrName) >= 4 && strings.HasPrefix(item.ID, idOrName)) {
+			found = item
+			ok = true
+			break
+		}
+	}
+	c.mu.RUnlock()
+
+	if !ok {
+		return ContainerInfo{}, false
+	}
+
+	if includeSize {
+		if rw, virt, sizeOK := ReadContainerSize(found.runtimeBin, found.socketURL, found.ID); sizeOK {
+			found.DiskRWBytes = &rw
+			found.DiskVirtualBytes = &virt
+		}
+	}
+
+	return found, true
 }
 
 func (c *Cache) Alerts() AlertsInfo {

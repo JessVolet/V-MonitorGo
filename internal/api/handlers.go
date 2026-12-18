@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 	"v-monitor/internal/collector"
 )
 
@@ -43,6 +44,22 @@ func (h *Handler) Network(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Containers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.cache.Containers())
+}
+
+func (h *Handler) ContainerByID(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/containers/")
+	if id == "" {
+		h.Containers(w, r)
+		return
+	}
+
+	includeSize := r.URL.Query().Get("size") == "true"
+	item, ok := h.cache.Container(id, includeSize)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "container not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
 }
 
 func (h *Handler) Alerts(w http.ResponseWriter, r *http.Request) {
