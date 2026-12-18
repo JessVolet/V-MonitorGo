@@ -24,15 +24,36 @@ func SearchOnList(content string, search string) (float64, error) {
 	return 0, fmt.Errorf("The content dont have: %s", search)
 }
 
-func ConvertToMB (content float64) (float64) {
-	result := content / 1024
-	result = math.Round(result*100) / 100
-	return result
+func SearchStringOnList(content string, key string) (string, error) {
+
+	lines := strings.Split(content, "\n")
+
+	for _, line := range lines {
+		if strings.HasPrefix(line, key + "=") {
+			value := strings.TrimPrefix(line, key+"=")
+			value = strings.Trim(value, "\"")
+			return value, nil
+		}
+	}
+	return "", fmt.Errorf("The content dont have: %s", key)
 }
 
-func ConvertToGB (content float64) (float64) {
-	result := content / 1024
-	result = result / 1024
-	result = math.Round(result*100) / 100
-	return result
+func Round2(val float64) float64 {
+	return math.Round(val*100) / 100
+}
+
+func ConvertToMB(content float64) float64 {
+	return Round2(content / 1024)
+}
+
+func ConvertToGB(content float64) float64 {
+	return Round2(content / 1024 / 1024)
+}
+
+func BytesToMB(bytes uint64) float64 {
+	return Round2(float64(bytes) / (1024 * 1024))
+}
+
+func BytesToGB(bytes uint64) float64 {
+	return Round2(float64(bytes) / (1024 * 1024 * 1024))
 }
