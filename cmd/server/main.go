@@ -24,11 +24,19 @@ func main() {
 		}
 	}
 
-	if len(os.Args) > 1 && os.Args[1] == "install" {
-		if err := installer.Install(cfg); err != nil {
-			log.Fatalf("[ERROR] install failed: %v", err)
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "install":
+			if err := installer.Install(cfg); err != nil {
+				log.Fatalf("[ERROR] install failed: %v", err)
+			}
+			return
+		case "uninstall":
+			if err := installer.Uninstall(cfg); err != nil {
+				log.Fatalf("[ERROR] uninstall failed: %v", err)
+			}
+			return
 		}
-		return
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

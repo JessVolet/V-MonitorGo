@@ -94,3 +94,45 @@ func TestCopyPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestUninstallLegacyGlances(t *testing.T) {
+	dir := t.TempDir()
+	legacyDir := filepath.Join(dir, "dotfiles-glances")
+	legacyService := filepath.Join(dir, "glances-api.service")
+
+	if err := os.MkdirAll(legacyDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyService, []byte("[Unit]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var called [][]string
+	mockRun := func(cmds [][]string) error {
+		called = append(called, cmds...)
+		return nil
+	}
+
+	if err := uninstallLegacyGlancesWith(InitSystemd, legacyDir, legacyService, mockRun); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if pathExists(legacyDir) {
+		t.Fatal("expected legacy dir to be removed")
+	}
+	if pathExists(legacyService) {
+		t.Fatal("expected legacy service file to be removed")
+	}
+	if len(called) != 2 {
+		t.Fatalf("expected 2 systemctl calls (disable, daemon-reload), got %d: %v", len(called), called)
+	}
+
+	// Second call should be a no-op
+	called = nil
+	if err := uninstallLegacyGlancesWith(InitSystemd, legacyDir, legacyService, mockRun); err != nil {
+		t.Fatalf("unexpected error on second call: %v", err)
+	}
+	if len(called) != 0 {
+		t.Fatalf("expected no commands when legacy not present, got %v", called)
+	}
+}

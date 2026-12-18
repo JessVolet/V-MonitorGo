@@ -130,9 +130,120 @@ func installRunit(cfg config.Config) error {
 	return nil
 }
 
+const (
+	legacyGlancesDir     = "/opt/dotfiles-glances"
+	legacyGlancesService = "/etc/systemd/system/glances-api.service"
+)
+
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func uninstallLegacyGlancesWith(initSys InitSystem, dirPath, servicePath string, runCmd func([][]string) error) error {
+	hasDir := pathExists(dirPath)
+	hasService := pathExists(servicePath)
+	if !hasDir && !hasService {
+		return nil
+	}
+
+	fmt.Println("Legacy dotfiles-glances detected, uninstalling...")
+
+	if hasService {
+		if initSys == InitSystemd {
+			_ = runCmd([][]string{
+				{"systemctl", "disable", "--now", "glances-api.service"},
+			})
+		}
+		if err := os.Remove(servicePath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to remove %s: %w", servicePath, err)
+		}
+		if initSys == InitSystemd {
+			_ = runCmd([][]string{
+				{"systemctl", "daemon-reload"},
+			})
+		}
+		fmt.Println("Removed legacy service", servicePath)
+	}
+
+	if hasDir {
+		if err := os.RemoveAll(dirPath); err != nil {
+			return fmt.Errorf("failed to remove %s: %w", dirPath, err)
+		}
+		fmt.Println("Removed legacy directory", dirPath)
+	}
+
+	fmt.Println("Legacy dotfiles-glances removed")
+	return nil
+}
+
+func UninstallLegacy() error {
+	return uninstallLegacyGlancesWith(DetectInit(), legacyGlancesDir, legacyGlancesService, runCommands)
+}
+
+func Uninstall(cfg config.Config) error {
+	if os.Geteuid() != 0 {
+		return fmt.Errorf("you need sudo for this")
+	}
+
+	initSys := DetectInit()
+	switch initSys {
+	case InitSystemd:
+		servicePath := cfg.ServiceRute
+		if servicePath == "" {
+			servicePath = "/etc/systemd/system/vmonitor-go.service"
+		}
+		_ = runCommands([][]string{
+			{"systemctl", "disable", "--now", "vmonitor-go.service"},
+		})
+		if err := os.Remove(servicePath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to remove %s: %w", servicePath, err)
+		}
+		_ = runCommands([][]string{
+			{"systemctl", "daemon-reload"},
+		})
+		fmt.Println("Removed systemd service", servicePath)
+	case InitOpenRC:
+		_ = runCommands([][]string{
+			{"rc-service", "vmonitor-go", "stop"},
+			{"rc-update", "del", "vmonitor-go", "default"},
+		})
+		if err := os.Remove("/etc/init.d/vmonitor-go"); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to remove /etc/init.d/vmonitor-go: %w", err)
+		}
+		fmt.Println("Removed OpenRC service /etc/init.d/vmonitor-go")
+	case InitRunit:
+		if err := os.Remove("/var/service/vmonitor-go"); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to remove /var/service/vmonitor-go: %w", err)
+		}
+		if err := os.RemoveAll("/etc/sv/vmonitor-go"); err != nil {
+			return fmt.Errorf("failed to remove /etc/sv/vmonitor-go: %w", err)
+		}
+		fmt.Println("Removed runit service /etc/sv/vmonitor-go")
+	}
+
+	if cfg.BinRute != "" {
+		if err := os.Remove(cfg.BinRute); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to remove %s: %w", cfg.BinRute, err)
+		}
+		fmt.Println("Removed binary", cfg.BinRute)
+	}
+
+	if err := os.RemoveAll("/etc/vmonitor-go"); err != nil {
+		return fmt.Errorf("failed to remove /etc/vmonitor-go: %w", err)
+	}
+	fmt.Println("Removed config directory /etc/vmonitor-go")
+	fmt.Println("V-MonitorGo uninstalled")
+	return nil
+}
+
 func Install(cfg config.Config) error {
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("you need sudo for this")
+	}
+
+	if err := UninstallLegacy(); err != nil {
+		return fmt.Errorf("failed to remove legacy dotfiles-glances: %w", err)
 	}
 
 	exePath, err := os.Executable()

@@ -13,6 +13,13 @@ El instalador:
 - Compila el binario `vmonitor-go`.
 - Copia el binario a `/usr/local/bin/vmonitor-go` y la configuración a `/etc/vmonitor-go/config.json`.
 - Detecta automáticamente el sistema de init (`systemd`, `openrc`, `runit`) para crear, habilitar e iniciar el servicio. Si no detecta ninguno, deja todo instalado para ejecución manual.
+- Si detecta una instalación previa de `dotfiles-glances` (`/etc/systemd/system/glances-api.service` o `/opt/dotfiles-glances`), la detiene, deshabilita y elimina automáticamente antes de iniciar `vmonitor-go`.
+
+## Desinstalación
+
+```bash
+sudo vmonitor-go uninstall
+```
 
 ## Uso local / desarrollo
 
