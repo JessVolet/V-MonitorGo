@@ -13,10 +13,12 @@ type Umbrals struct {
 }
 
 type Config struct {
-	IntervalS int `json:"interval_s"`
-	BinRute string `json:"bin_rute"`
-	ServiceRute string `json:"service_rute"`
-	Umbrals Umbrals `json:"umbrals"`
+	IntervalS       int     `json:"interval_s"`
+	StaticIntervalS int     `json:"static_interval_s"`
+	HTTPPort        string  `json:"http_port"`
+	BinRute         string  `json:"bin_rute"`
+	ServiceRute     string  `json:"service_rute"`
+	Umbrals         Umbrals `json:"umbrals"`
 }
 
 func Charge(rute string) (Config, error) {
@@ -29,6 +31,16 @@ func Charge(rute string) (Config, error) {
 
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("invalid JSON on %s: %w", rute, err)
+	}
+
+	if cfg.IntervalS <= 0 {
+		cfg.IntervalS = 5
+	}
+	if cfg.StaticIntervalS <= 0 {
+		cfg.StaticIntervalS = 7200
+	}
+	if cfg.HTTPPort == "" {
+		cfg.HTTPPort = ":8080"
 	}
 
 	return cfg, nil

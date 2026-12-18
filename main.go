@@ -1,25 +1,27 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
-	"time"
 	"syscall"
-	
+	"time"
+
 	"v-monitor/config"
-	"v-monitor/installer"
 	"v-monitor/core"
+	"v-monitor/installer"
+	"v-monitor/server"
 )
 
 func main() {
-
 	cfg, err := config.Charge("/etc/vmonitor-go/config.json")
 	if err != nil {
 		cfg, err = config.Charge("config.json")
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error on charge the configuration")
-			os.Exit(1)	
+			fmt.Fprintf(os.Stderr, "Error on charge the configuration\n")
+			os.Exit(1)
 		}
 	}
 
@@ -32,45 +34,29 @@ func main() {
 		return
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	// Main Function
+	monitor := core.NewMonitor(cfg)
+	monitor.Start(ctx)
+
+	srv := server.NewServer(cfg.HTTPPort, monitor)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			fmt.Fprintf(os.Stderr, "HTTP server error: %v\n", err)
+		}
+	}()
+
+	fmt.Printf("Agent start | HTTP listening on %s\n", cfg.HTTPPort)
+
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
-	interval := time.Duration(cfg.IntervalS) * time.Second
+	sig := <-sigChan
+	fmt.Printf("Stopping the agent (%v)...\n", sig)
+	cancel()
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	fmt.Println("Agent start")
-	for {
-		select {
-		case <-ticker.C:
-
-			//Uptime
-			uptime, err := core.Uptime()
-			if err != nil {
-				fmt.Printf("Failed to read: %v\n", err)
-			}else{
-				fmt.Printf("Hours: %d | Minuts: %d\n", uptime[0], uptime[1])
-			}
-
-			//RamMemory
-
-			memory, err := core.MemoryRead("GB")
-			var memoryAlert bool;
-			if err != nil { fmt.Printf("Failed to read: %v\n", err)
-			}else { 
-				memoryMin := 100 - (cfg.Umbrals.RAMMax)
-				if memory.MemAvailible < memoryMin{ memoryAlert = true }else{ memoryAlert = false }
-				
-				fmt.Printf("RAM: %.2f / %.2f GB | Swap: %.2f / %.2f GB | MemAvalible: %.2f%% (Alert %v)\n", 
-				memory.MemFree, memory.MemTotal, memory.SwapFree, memory.SwapTotal, memory.MemAvailible, memoryAlert)
-			}
-
-		case sig := <-sigChan:
-			fmt.Printf("Stopping the agent... \n", sig)
-			return
-		}
-	}
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer shutdownCancel()
+	_ = srv.Shutdown(shutdownCtx)
 }
