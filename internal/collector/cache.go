@@ -45,8 +45,10 @@ type FullSnapshot struct {
 	Static     StaticInfo     `json:"static"`
 	Overview   OverviewData   `json:"overview"`
 	Storage    StorageData    `json:"storage"`
+	StorageTop StorageTopData `json:"storage_top"`
 	Network    NetworkData    `json:"network"`
 	Containers ContainersData `json:"containers"`
+	Processes  ProcessesInfo  `json:"processes"`
 	Alerts     AlertsInfo     `json:"alerts"`
 }
 
@@ -60,20 +62,30 @@ type Cache struct {
 	memory     MemoryInfo
 	disks      []DiskInfo
 	storageAt  time.Time
+	storageTop StorageTopData
 	network    []NetworkInterface
 	networkAt  time.Time
 	containers ContainersData
+	processes  ProcessesInfo
 	alerts     AlertsInfo
 	overviewAt time.Time
 }
 
 func NewCache(cfg config.Config) *Cache {
 	return &Cache{
-		cfg:    cfg,
-		netCol: NewNetworkCollector(),
-		disks:  make([]DiskInfo, 0),
+		cfg:     cfg,
+		netCol:  NewNetworkCollector(),
+		disks:   make([]DiskInfo, 0),
 		network: make([]NetworkInterface, 0),
-		alerts: AlertsInfo{Items: make([]AlertItem, 0)},
+		alerts:  AlertsInfo{Items: make([]AlertItem, 0)},
+		storageTop: StorageTopData{
+			Path: "/",
+			Dirs: make([]DirUsage, 0),
+		},
+		processes: ProcessesInfo{
+			TopCPU:    make([]ProcessInfo, 0),
+			TopMemory: make([]ProcessInfo, 0),
+		},
 		containers: ContainersData{
 			ContainersInfo: ContainersInfo{Containers: make([]ContainerInfo, 0)},
 		},
@@ -116,6 +128,17 @@ func (c *Cache) CollectContainers() {
 	c.mu.Unlock()
 }
 
+func (c *Cache) CollectStorageTop() {
+	top, err := ReadTopDirs("/", 20)
+	if err != nil {
+		log.Printf("[ERROR] storage_top collector: %v", err)
+		return
+	}
+	c.mu.Lock()
+	c.storageTop = top
+	c.mu.Unlock()
+}
+
 func (c *Cache) CollectFast() {
 	var (
 		wg      sync.WaitGroup
@@ -123,9 +146,11 @@ func (c *Cache) CollectFast() {
 		cpu     CPUInfo
 		mem     MemoryInfo
 		network []NetworkInterface
+		procs   ProcessesInfo
+		hasProc bool
 	)
 
-	wg.Add(4)
+	wg.Add(5)
 
 	go func() {
 		defer wg.Done()
@@ -167,6 +192,17 @@ func (c *Cache) CollectFast() {
 		network = v
 	}()
 
+	go func() {
+		defer wg.Done()
+		v, err := ReadProcesses(20)
+		if err != nil {
+			log.Printf("[ERROR] processes collector: %v", err)
+			return
+		}
+		procs = v
+		hasProc = true
+	}()
+
 	wg.Wait()
 
 	now := time.Now()
@@ -177,6 +213,9 @@ func (c *Cache) CollectFast() {
 	if network != nil {
 		c.network = network
 		c.networkAt = now
+	}
+	if hasProc {
+		c.processes = procs
 	}
 	c.alerts = EvaluateAlerts(c.cfg.Umbrals, c.cpu, c.memory, c.disks)
 	c.overviewAt = now
@@ -192,15 +231,20 @@ func (c *Cache) Start(ctx context.Context) {
 	go func() { defer initWg.Done(); c.CollectFast() }()
 	initWg.Wait()
 
+	// Collect top directories in background so HTTP server starts immediately
+	go c.CollectStorageTop()
+
 	fastTicker := time.NewTicker(time.Duration(c.cfg.IntervalS) * time.Second)
 	containersTicker := time.NewTicker(time.Duration(c.cfg.ContainersIntervalS) * time.Second)
 	storageTicker := time.NewTicker(time.Duration(c.cfg.StorageIntervalS) * time.Second)
+	storageTopTicker := time.NewTicker(5 * time.Minute)
 	staticTicker := time.NewTicker(time.Duration(c.cfg.StaticIntervalS) * time.Second)
 
 	go func() {
 		defer fastTicker.Stop()
 		defer containersTicker.Stop()
 		defer storageTicker.Stop()
+		defer storageTopTicker.Stop()
 		defer staticTicker.Stop()
 
 		for {
@@ -211,6 +255,8 @@ func (c *Cache) Start(ctx context.Context) {
 				c.CollectContainers()
 			case <-storageTicker.C:
 				c.CollectStorage()
+			case <-storageTopTicker.C:
+				c.CollectStorageTop()
 			case <-staticTicker.C:
 				c.CollectStatic()
 			case <-ctx.Done():
@@ -290,6 +336,46 @@ func (c *Cache) Container(idOrName string, includeSize bool) (ContainerInfo, boo
 	return found, true
 }
 
+func (c *Cache) Processes(limit int) ProcessesInfo {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if limit <= 0 {
+		limit = 10
+	}
+
+	topCPU := c.processes.TopCPU
+	if len(topCPU) > limit {
+		topCPU = topCPU[:limit]
+	}
+	topMem := c.processes.TopMemory
+	if len(topMem) > limit {
+		topMem = topMem[:limit]
+	}
+
+	return ProcessesInfo{
+		TopCPU:    topCPU,
+		TopMemory: topMem,
+		UpdatedAt: c.processes.UpdatedAt,
+	}
+}
+
+func (c *Cache) StorageTop(targetPath string, limit int) (StorageTopData, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if targetPath == "" || targetPath == "/" {
+		c.mu.RLock()
+		top := c.storageTop
+		c.mu.RUnlock()
+		if len(top.Dirs) > limit {
+			top.Dirs = top.Dirs[:limit]
+		}
+		return top, nil
+	}
+	return ReadTopDirs(targetPath, limit)
+}
+
 func (c *Cache) Alerts() AlertsInfo {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -307,12 +393,15 @@ func (c *Cache) Health() HealthData {
 }
 
 func (c *Cache) All() FullSnapshot {
+	top, _ := c.StorageTop("/", 10)
 	return FullSnapshot{
 		Static:     c.Static(),
 		Overview:   c.Overview(),
 		Storage:    c.Storage(),
+		StorageTop: top,
 		Network:    c.Network(false),
 		Containers: c.Containers(),
+		Processes:  c.Processes(10),
 		Alerts:     c.Alerts(),
 	}
 }

@@ -47,9 +47,11 @@ go test -v ./...
 | `GET /api/static` | Datos estáticos (`hostname`, `os`, `kernel`, `cpu_model`, `hardware`) |
 | `GET /api/overview` | Vista ligera (`uptime`, `cpu` + `temperature_c`, `memory`, `root_disk`, `alerts_count`) |
 | `GET /api/storage` | Discos, puntos de montaje y subvolúmenes Btrfs |
+| `GET /api/storage/top` | Carpetas con más espacio en disco (`?path=/&limit=10`) |
 | `GET /api/network` | Interfaces físicas con `rx_bps`/`tx_bps`, `gateway` e IPs (`?all=true` incluye virtuales) |
 | `GET /api/containers` | Contenedores Docker/Podman con CPU, memoria y `exited_at` |
 | `GET /api/containers/{id}` | Un solo contenedor por ID o nombre (`?size=true` agrega `disk_rw_bytes` y `disk_virtual_bytes`) |
+| `GET /api/processes` | Procesos con mayor uso de CPU y RAM (`?limit=10`) |
 | `GET /api/alerts` | Alertas activas con severidad, mensaje, valor y umbral |
 | `GET /api/all` | Snapshot completo |
 

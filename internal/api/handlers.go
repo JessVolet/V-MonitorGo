@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"v-monitor/internal/collector"
 )
@@ -60,6 +61,36 @@ func (h *Handler) ContainerByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
+}
+
+func parseLimit(raw string, defaultVal int) int {
+	if raw == "" {
+		return defaultVal
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v <= 0 {
+		return defaultVal
+	}
+	if v > 50 {
+		return 50
+	}
+	return v
+}
+
+func (h *Handler) StorageTop(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	limit := parseLimit(r.URL.Query().Get("limit"), 10)
+	data, err := h.cache.StorageTop(path, limit)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (h *Handler) Processes(w http.ResponseWriter, r *http.Request) {
+	limit := parseLimit(r.URL.Query().Get("limit"), 10)
+	writeJSON(w, http.StatusOK, h.cache.Processes(limit))
 }
 
 func (h *Handler) Alerts(w http.ResponseWriter, r *http.Request) {
