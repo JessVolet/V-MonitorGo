@@ -1,4 +1,4 @@
-package core
+package collector
 
 import (
 	"encoding/json"
@@ -6,7 +6,7 @@ import (
 	"v-monitor/config"
 )
 
-func TestMonitorCollect(t *testing.T) {
+func TestCacheCollect(t *testing.T) {
 	cfg := config.Config{
 		IntervalS:       5,
 		StaticIntervalS: 7200,
@@ -18,22 +18,30 @@ func TestMonitorCollect(t *testing.T) {
 		},
 	}
 
-	m := NewMonitor(cfg)
-	m.CollectStatic()
-	m.CollectDynamic()
+	c := NewCache(cfg)
+	c.CollectStatic()
+	c.CollectStorage()
+	c.CollectContainers()
+	c.CollectFast()
 
-	snap := m.Snapshot()
+	snap := c.All()
 	if snap.Static.Hostname == "" {
 		t.Fatal("expected hostname to be populated")
 	}
-	if snap.Dynamic.CPU.Cores <= 0 {
+	if snap.Overview.CPU.Cores <= 0 {
 		t.Fatal("expected CPU cores > 0")
+	}
+	if snap.Overview.Memory.TotalGB <= 0 {
+		t.Fatal("expected memory total_gb > 0")
+	}
+	if snap.Overview.Memory.AvailableGB > snap.Overview.Memory.TotalGB {
+		t.Fatalf("expected available_gb <= total_gb, got %.2f > %.2f",
+			snap.Overview.Memory.AvailableGB, snap.Overview.Memory.TotalGB)
 	}
 
 	data, err := json.MarshalIndent(snap, "", " ")
 	if err != nil {
 		t.Fatalf("error: %v", err)
 	}
-
 	t.Logf("\n%s", string(data))
 }

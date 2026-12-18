@@ -1,4 +1,4 @@
-package server
+package api
 
 import (
 	"encoding/json"
@@ -6,10 +6,10 @@ import (
 	"net/http/httptest"
 	"testing"
 	"v-monitor/config"
-	"v-monitor/core"
+	"v-monitor/internal/collector"
 )
 
-func TestEndpoints(t *testing.T) {
+func TestAPIRoutes(t *testing.T) {
 	cfg := config.Config{
 		IntervalS:       5,
 		StaticIntervalS: 7200,
@@ -21,17 +21,33 @@ func TestEndpoints(t *testing.T) {
 		},
 	}
 
-	m := core.NewMonitor(cfg)
-	m.CollectStatic()
-	m.CollectDynamic()
+	cache := collector.NewCache(cfg)
+	cache.CollectStatic()
+	cache.CollectStorage()
+	cache.CollectContainers()
+	cache.CollectFast()
 
-	handler := NewHandler(m)
+	router := NewRouter(cache)
 
-	endpoints := []string{"/", "/api/all", "/api/dynamic", "/api/static", "/health"}
-	for _, path := range endpoints {
+	routes := []string{
+		"/",
+		"/api/all",
+		"/api/static",
+		"/api/overview",
+		"/api/dynamic",
+		"/api/storage",
+		"/api/network",
+		"/api/network?all=true",
+		"/api/containers",
+		"/api/alerts",
+		"/api/health",
+		"/health",
+	}
+
+	for _, path := range routes {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
+		router.ServeHTTP(rec, req)
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s returned status %d", path, rec.Code)

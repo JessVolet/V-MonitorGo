@@ -1,0 +1,55 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"v-monitor/internal/collector"
+)
+
+type Handler struct {
+	cache *collector.Cache
+}
+
+func NewHandler(cache *collector.Cache) *Handler {
+	return &Handler{cache: cache}
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func (h *Handler) Static(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.cache.Static())
+}
+
+func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.cache.Overview())
+}
+
+func (h *Handler) Storage(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.cache.Storage())
+}
+
+func (h *Handler) Network(w http.ResponseWriter, r *http.Request) {
+	includeAll := r.URL.Query().Get("all") == "true"
+	writeJSON(w, http.StatusOK, h.cache.Network(includeAll))
+}
+
+func (h *Handler) Containers(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.cache.Containers())
+}
+
+func (h *Handler) Alerts(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.cache.Alerts())
+}
+
+func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.cache.Health())
+}
+
+func (h *Handler) All(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.cache.All())
+}

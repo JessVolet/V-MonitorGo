@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"v-monitor/config"
-	"v-monitor/core"
 	"v-monitor/installer"
-	"v-monitor/server"
+	"v-monitor/internal/api"
+	"v-monitor/internal/collector"
 )
 
 func main() {
@@ -25,7 +25,6 @@ func main() {
 		}
 	}
 
-	// Installer
 	if len(os.Args) > 1 && os.Args[1] == "install" {
 		if err := installer.Install(cfg); err != nil {
 			fmt.Fprintf(os.Stderr, "Install error: %v\n", err)
@@ -37,10 +36,10 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	monitor := core.NewMonitor(cfg)
-	monitor.Start(ctx)
+	cache := collector.NewCache(cfg)
+	cache.Start(ctx)
 
-	srv := server.NewServer(cfg.HTTPPort, monitor)
+	srv := api.NewServer(cfg.HTTPPort, cache)
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			fmt.Fprintf(os.Stderr, "HTTP server error: %v\n", err)
