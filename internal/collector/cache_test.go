@@ -45,3 +45,16 @@ func TestCacheCollect(t *testing.T) {
 	}
 	t.Logf("\n%s", string(data))
 }
+
+func TestParseUptimeSeconds(t *testing.T) {
+	// 18 days, 3 hours, 33 mins = 1567980 seconds
+	got := parseUptimeSeconds(1567980)
+	if got.Days != 18 || got.Hours != 3 || got.Minutes != 33 || got.Formatted != "18d 3h 33m" {
+		t.Fatalf("unexpected uptime: %+v", got)
+	}
+
+	got = parseUptimeSeconds(3600*2 + 60*15)
+	if got.Days != 0 || got.Hours != 2 || got.Minutes != 15 || got.Formatted != "2h 15m" {
+		t.Fatalf("unexpected short uptime: %+v", got)
+	}
+}

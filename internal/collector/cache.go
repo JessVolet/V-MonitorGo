@@ -12,7 +12,7 @@ import (
 const Version = "1.0.0"
 
 type OverviewData struct {
-	Uptime      [2]int     `json:"uptime"`
+	Uptime      UptimeInfo `json:"uptime"`
 	CPU         CPUInfo    `json:"cpu"`
 	Memory      MemoryInfo `json:"memory"`
 	RootDisk    *DiskInfo  `json:"root_disk"`
@@ -57,7 +57,7 @@ type Cache struct {
 	netCol     *NetworkCollector
 	mu         sync.RWMutex
 	static     StaticInfo
-	uptime     [2]int
+	uptime     UptimeInfo
 	cpu        CPUInfo
 	memory     MemoryInfo
 	disks      []DiskInfo
@@ -142,7 +142,7 @@ func (c *Cache) CollectStorageTop() {
 func (c *Cache) CollectFast() {
 	var (
 		wg      sync.WaitGroup
-		uptime  [2]int
+		uptime  UptimeInfo
 		cpu     CPUInfo
 		mem     MemoryInfo
 		network []NetworkInterface

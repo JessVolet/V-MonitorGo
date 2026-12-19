@@ -48,22 +48,52 @@ func SearchStringOnList(content string, key string) (string, error) {
 	return "", fmt.Errorf("key not found: %s", key)
 }
 
-func ReadUptime() ([2]int, error) {
+type UptimeInfo struct {
+	Days      int    `json:"days"`
+	Hours     int    `json:"hours"`
+	Minutes   int    `json:"minutes"`
+	Seconds   int64  `json:"seconds"`
+	Formatted string `json:"formatted"`
+}
+
+func parseUptimeSeconds(secs float64) UptimeInfo {
+	total := int64(secs)
+	if total < 0 {
+		total = 0
+	}
+	days := int(total / 86400)
+	hours := int((total % 86400) / 3600)
+	minutes := int((total % 3600) / 60)
+
+	formatted := fmt.Sprintf("%dd %dh %dm", days, hours, minutes)
+	if days == 0 {
+		formatted = fmt.Sprintf("%dh %dm", hours, minutes)
+	}
+
+	return UptimeInfo{
+		Days:      days,
+		Hours:     hours,
+		Minutes:   minutes,
+		Seconds:   total,
+		Formatted: formatted,
+	}
+}
+
+func ReadUptime() (UptimeInfo, error) {
 	crudo, err := os.ReadFile("/proc/uptime")
 	if err != nil {
-		return [2]int{}, fmt.Errorf("can't read /proc/uptime: %w", err)
+		return UptimeInfo{}, fmt.Errorf("can't read /proc/uptime: %w", err)
 	}
 
 	fields := strings.Fields(string(crudo))
 	if len(fields) < 1 {
-		return [2]int{}, fmt.Errorf("invalid /proc/uptime format")
+		return UptimeInfo{}, fmt.Errorf("invalid /proc/uptime format")
 	}
 
 	secs, err := strconv.ParseFloat(fields[0], 64)
 	if err != nil {
-		return [2]int{}, fmt.Errorf("invalid uptime value: %w", err)
+		return UptimeInfo{}, fmt.Errorf("invalid uptime value: %w", err)
 	}
 
-	total := int(secs)
-	return [2]int{total / 3600, (total % 3600) / 60}, nil
+	return parseUptimeSeconds(secs), nil
 }
